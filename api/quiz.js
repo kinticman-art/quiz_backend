@@ -19,21 +19,37 @@ export default async function handler(req, res) {
       return res.status(500).json({ error: "Missing API key" });
     }
 
-    const prompt = `Create 5 multiple choice quiz questions in ${body.language || "Telugu"} on topic "${body.topic || "General Knowledge"}". Return ONLY a JSON array of objects with question, options (array of 4), answer, and explanation.`;
+    const topic = body.topic || "General Knowledge";
+    const language = body.language || "Telugu";
+
+    const prompt = `Create 5 multiple choice quiz questions in ${language} on topic "${topic}".
+Return ONLY a valid JSON array with no markdown formatting.
+Each object must have: "question", "options" (array of 4 strings), "answer" (exact matching option string), and "explanation".`;
 
     const geminiResponse = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`,
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${apiKey}`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           contents: [{ parts: [{ text: prompt }] }],
-        }),
+          generationConfig: { responseMimeType: "application/json" }
+        })
       }
     );
 
     const data = await geminiResponse.json();
-    return res.status(geminiResponse.status).json(data);
+    if (!geminiResponse.ok) {
+      return res.status(geminiResponse.status).json({
+        error: data?.error?.message || "Gemini API request failed"
+      });
+    }
+
+    const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || "[]";
+    const cleanJson = rawText.replace(/```json|```/g, "").trim();
+    const questions = JSON.parse(cleanJson);
+
+    return res.status(200).json({ questions });
   } catch (err) {
     return res.status(500).json({ error: err.message || "Server error" });
   }
